@@ -1,7 +1,6 @@
 // Fallout 4 1.10.163 (OG), F4SE. All offsets below are RVAs for this runtime only.
 #include "f4se_common/f4se_version.h"
-#include "f4se/PluginAPI.h"
-#include "f4se/GameThreads.h"
+#include "../../VMBridge.h"
 #include "f4se/GameReferences.h"
 #include "f4se/GameAPI.h"
 #include "f4se/GameData.h"
@@ -28,8 +27,8 @@ using Ptr=uintptr_t;
 using Ref=TESObjectREFR;
 using AV=ActorValueInfo;
 using Str=std::string;
-const Ptr base=(Ptr)GetModuleHandleW(nullptr);
-F4SETaskInterface* tasks;
+const Ptr base=ExecutableBase();
+
 template<class T> T field(const void* p,size_t n){
     T value; memcpy(&value,(const char*)p+n,sizeof(T));return value;
 }
@@ -175,11 +174,11 @@ std::deque<Str> pending;
 U generation=0;
 bool waiting=false;
 void drain();
-struct Retry final:ITaskDelegate {
-    void Run() override {waiting=false;drain();}
+struct Retry final {
+    void Run() {waiting=false;drain();}
 };
 void CALLBACK wake(PTP_CALLBACK_INSTANCE,void*,PTP_TIMER){
-    tasks->AddTask(new Retry);
+    Submit(new Retry);
 }
 bool append(const Str& chunk){
     auto console=*g_console;
@@ -292,10 +291,10 @@ std::deque<Report>& currentHistory(U generation){
     if(!entries.empty()&&entries.front().generation!=generation)entries.clear();
     return entries;
 }
-struct Print final:ITaskDelegate {
+struct Print final {
     Report data;
     explicit Print(Log&& v):data{v.id,v.generation,std::move(v.summary),std::move(v.lines),std::move(v.formula)}{}
-    void Run() override {
+    void Run() {
         if(data.generation!=session.load())return;
         auto& history=currentHistory(data.generation);
         data.print(true);
@@ -305,14 +304,14 @@ struct Print final:ITaskDelegate {
 };
 void emit(Log&& l){
     if(l.summary.empty())l.summary=l.lines.back();
-    tasks->AddTask(new Print(std::move(l)));
+    Submit(new Print(std::move(l)));
 }
-struct Recall final:ITaskDelegate {
+struct Recall final {
     U generation=session.load();
     bool list;
     SInt32 arg;
     Recall(bool index,SInt32 n):list(index),arg(n){}
-    void Run() override {
+    void Run() {
         if(generation!=session.load())return;
         auto& history=currentHistory(generation);
         if(history.empty()){output::publish(generation,"当前读档后还没有伤害明细");return;}
@@ -335,8 +334,8 @@ struct Recall final:ITaskDelegate {
         output::publish(generation,std::move(text));
     }
 };
-void listHits(StaticFunctionTag*,SInt32 n){tasks->AddTask(new Recall(true,n));}
-void showHit(StaticFunctionTag*,SInt32 n){tasks->AddTask(new Recall(false,n));}
+void listHits(StaticFunctionTag*,SInt32 n){Submit(new Recall(true,n));}
+void showHit(StaticFunctionTag*,SInt32 n){Submit(new Recall(false,n));}
 bool bindHistory(VirtualMachine* vm){
     vm->RegisterFunction(new NativeFunction1<StaticFunctionTag,void,SInt32>("ListHits","DamageConsole",listHits,vm));
     vm->RegisterFunction(new NativeFunction1<StaticFunctionTag,void,SInt32>("ShowHit","DamageConsole",showHit,vm));
@@ -1195,22 +1194,20 @@ Site sites[]={
     CALL(0xdfab00,0xdf7350,notifyStore)
 };
 #undef CALL
-void message(F4SEMessagingInterface::Message* m){
-    if(m->type==F4SEMessagingInterface::kMessage_GameDataReady){
+void gameData(bool loaded){
         perks.clear();
-        if(m->data){
+        if(loaded){
             auto& list=(*g_dataHandler)->arrPERK;
             for(U i=0;i<list.count;i++){
                 auto p=list.entries[i];if(!p)continue;
                 for(U j=0;j<p->perkEntries.count;j++)perks[p->perkEntries.entries[j]]=p;
             }
         }
-    }
-    if(m->type==F4SEMessagingInterface::kMessage_PreLoadGame||m->type==F4SEMessagingInterface::kMessage_NewGame){
+}
+void resetSession(){
         ++session;
         {std::lock_guard<std::mutex> clear(assemblyLock);assemblies.clear();}
         std::lock_guard<std::mutex> lock(queueLock);queued.clear();built.clear();launches.clear();
-    }
 }
 bool error(const char* reason,U address){
     auto s=msg("DamageConsole: %s RVA %08X (Win32 %lu)\n",reason,address,GetLastError());
@@ -1240,12 +1237,7 @@ struct Pages {
         }
     }
 };
-bool install(const F4SEInterface* api){
-    auto pool=(F4SETrampolineInterface*)api->QueryInterface(kInterface_Trampoline);
-    auto bus=(F4SEMessagingInterface*)api->QueryInterface(kInterface_Messaging);
-    tasks=(F4SETaskInterface*)api->QueryInterface(kInterface_Task);
-    auto pap=(F4SEPapyrusInterface*)api->QueryInterface(kInterface_Papyrus);
-    if(!pool||!tasks||!bus||!pap)return error("missing F4SE interface",0);
+bool install(){
     constexpr U visitorSlot=0x560e61+0x27531ef;
     if(*(Ptr*)(base+visitorSlot)!=base+0x561220)return error("perk visitor conflict",visitorSlot);
     for(auto& s:sites){
@@ -1257,10 +1249,10 @@ bool install(const F4SEInterface* api){
             *s.note=msg("调用 %08X 已转交 %s（仅直接去向）",s.address,moduleName(*s.destination).c_str());
         }
     }
-    auto id=api->GetPluginHandle();
+
     // Pool belongs to F4SE. Each stub tail-jumps without changing any argument.
     constexpr size_t bytes=sizeof(sites)/sizeof(Site)*14;
-    auto mem=(unsigned char*)pool->AllocateFromBranchPool(id,bytes);
+    auto mem=(unsigned char*)BranchMemory(bytes);
     if(!mem)return error("branch pool allocation",0);
     auto pos=mem;
     for(auto& s:sites){
@@ -1274,11 +1266,11 @@ bool install(const F4SEInterface* api){
     for(auto& s:sites)if(!pages.acquire(base+s.address+1,4))return error("call page",s.address);
     output::timer=CreateThreadpoolTimer(output::wake,nullptr,nullptr);
     if(!output::timer)return error("console timer creation",0);
-    if(!bus->RegisterListener(id,"F4SE",message)){
+    if(!RegisterMessages()){
         CloseThreadpoolTimer(output::timer);
         return error("message registration",0);
     }
-    if(!pap->Register(bindHistory)){
+    if(!RegisterHistory()){
         CloseThreadpoolTimer(output::timer);
         return error("Papyrus history registration",0);
     }
@@ -1293,9 +1285,5 @@ bool install(const F4SEInterface* api){
     return true;
 }
 }
-extern "C" __declspec(dllexport) bool F4SEPlugin_Query(const F4SEInterface* api,PluginInfo* info){
-    info->infoVersion=PluginInfo::kInfoVersion;info->name="DamageConsole";info->version=9;
-    return !api->isEditor&&api->runtimeVersion==RUNTIME_VERSION_1_10_163;
-}
-extern "C" __declspec(dllexport) bool F4SEPlugin_Load(const F4SEInterface* api){return dc::install(api);}
 
+bool BindFunctions(VirtualMachine* vm) { return dc::bindHistory(vm); }

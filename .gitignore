@@ -15,3 +15,10 @@ __pycache__/
 *.exp
 *.zip
 *.log
+
+.cache/
+*.ilk
+*.iobj
+*.ipdb
+_v14_test/
+!Packages/*-CommonLibF4-1.10.163.zip
