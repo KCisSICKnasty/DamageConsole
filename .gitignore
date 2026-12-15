@@ -1,0 +1,17 @@
+build/
+obj/
+dist/
+_v14_test/
+.xmake/
+.vs/
+__pycache__/
+*.dll
+*.exe
+*.pex
+*.pas
+*.obj
+*.pdb
+*.lib
+*.exp
+*.zip
+*.log
