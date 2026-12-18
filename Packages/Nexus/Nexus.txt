@@ -1,0 +1,42 @@
+DamageConsole - Real-Time Damage Breakdown (Chinese)
+
+Trace a hit from weapon and ammo to actual HP loss. See perk effects, sneak and critical bonuses, resistances and hit locations in the console and a UTF-8 log. Simplified Chinese output. Requires Fallout 4 1.10.163 and F4SE 0.6.23.
+
+实测伤害明细｜简体中文输出
+
+为什么同一把枪打出两种伤害？潜行暴击命中头部时，暴击追加也吃到了潜行倍率吗？开一枪，按 ~ 打开控制台，用 Page Up 和 Page Down 翻看这次命中的记录。
+
+DamageConsole 直接读取游戏结算中的数值，记录玩家命中的武器、弹药、目标、命中部位、可追踪的 Perk 修正、抗性以及扣血前后的生命值。它只记录伤害，不改战斗平衡。
+
+一次潜行暴击爆头的记录
+((116 − 60.32) × 1.34 + 114.55) × 2 ≈ 378.32
+目标生命值从 90 降到 −288.32。这一枪先应用潜行倍率，再加暴击伤害，最后乘部位倍率。这是特定模组配置下的简化算式。显示值有舍入，实际扣血以生命值记录为准。
+
+安装与查询
+仅支持 Windows x64、Fallout 4 1.10.163.0 和 F4SE 0.6.23。用模组管理器安装并启用，通过 F4SE 启动。无需 ESP 或 Address Library。暂不支持 NG 和 AE。
+
+cgf "DamageConsole.ListHits" 1    查看第一页，每页 8 条
+cgf "DamageConsole.ShowHit" 0    查看最近一次命中，换成编号可查看指定记录
+
+内存保留最近 256 条，读档或开始新游戏后清空。UTF-8 日志持续追加，可在退出游戏后清理。
+Documents\My Games\Fallout4\F4SE\DamageConsole.log
+
+其他模组经游戏常规流程结算的数值可随命中一起记录。脚本扣血、延迟伤害或改写同一流程的 DLL 可能导致部分来源无法关联。
+
+English guide • In-game output is in Simplified Chinese
+
+Fire a shot and open the console with ~. Use Page Up and Page Down to review weapon and ammo data, tracked perk effects, resistances, hit location and the target’s HP before and after the hit. DamageConsole reads runtime values and leaves damage unchanged.
+
+In the example above, the sneak multiplier applies before the critical bonus is added. The headshot multiplier then applies to both. The equation summarizes one recorded hit with a particular load order. Rounded numbers can differ slightly from the recorded HP change.
+
+Install with a mod manager and launch through F4SE. Windows x64, Fallout 4 1.10.163.0 and F4SE 0.6.23 only. No ESP or Address Library required. NG and AE are unsupported.
+
+The first command above lists eight hits per page. The second displays the latest hit. Replace 0 with a hit ID for an earlier record. The last 256 hits stay in memory until you load a save or start a new game. The UTF-8 log keeps growing across sessions.
+
+Modded values can appear automatically when they pass through the tracked game functions. Scripted or delayed damage may be difficult to match to a hit. Other DLLs hooking the same functions may conflict.
+
+Source
+https://github.com/Luguode-Rogue/DamageConsole/tree/commonlibf4
+
+Credits
+F4SE team and CommonLibF4 contributors. AI assistance was used for development and documentation.
